@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Pangya Calc">
+  <title>PangyaXlab Shot Calculator</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem('pangya_calc_state_v1');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) {
+            document.documentElement.setAttribute('data-theme', parsed.theme);
+          }
+        }
+      } catch (e) { /* Ignore storage restrictions before DOM ready */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <h1>PangyaXlab Shot Calculator</h1>
+        <p class="subtitle">Distance (yd) &amp; Aim Offset (PB) &middot; Offline PWA</p>
+      </div>
+      <div class="header-actions">
+        <div class="tablist" role="tablist" aria-label="Application views">
+          <button type="button" class="tab-btn active" id="tabBtnCalc" role="tab" aria-selected="true" aria-controls="panelCalc">Calculator</button>
+          <button type="button" class="tab-btn" id="tabBtnRef" role="tab" aria-selected="false" aria-controls="panelRef">Reference</button>
+        </div>
+        <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Toggle light or dark theme" title="Toggle theme">Theme</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- TAB 1: CALCULATOR -->
+    <section id="panelCalc" class="tab-panel active" role="tabpanel" aria-labelledby="tabBtnCalc">
+      <div class="calc-layout">
+        <!-- RESULTS COLUMN (Sticky on tablet/desktop, top on narrow screens) -->
+        <aside class="results-col" aria-live="polite">
+          <div class="card result-hero">
+            <div class="result-top-bar">
+              <span class="mode-badge" id="activeModeBadge">Cheat Sheet Mode</span>
+              <span class="club-shot-badge" id="activeClubShotBadge">1W &middot; Backspin</span>
+            </div>
+
+            <div class="result-metrics">
+              <div class="metric-box metric-distance">
+                <div class="metric-label">
+                  Hit Distance
+                  <button type="button" class="help-btn" data-tooltip="Adjusted caliper power distance in yards after elevation, wind, and spin/special shot.">?</button>
+                </div>
+                <div class="metric-value" id="resHitDistance">251.7 yd</div>
+                <div class="metric-sub" id="resHitRounded">&approx; 252 yd caliper</div>
+              </div>
+
+              <div class="metric-box metric-aim">
+                <div class="metric-label">
+                  Aim Offset (Cells / PB)
+                  <button type="button" class="help-btn" data-tooltip="Grid cells (Power Bars) to shift aim from the pin. Always aim INTO the wind.">?</button>
+                </div>
+                <div class="metric-value" id="resAimOffset">&larr; 4.05 PB</div>
+                <div class="metric-sub" id="resAimDirection">Aim LEFT (counter-wind)</div>
+              </div>
+            </div>
+
+            <div class="breakdown-strip" id="resBreakdown">
+              254 &minus; 2.3 Elev &minus; 2.5 Wind + 2.5 BS = 251.7 yd
+            </div>
+
+            <div class="aim-grid-wrap">
+              <div class="aim-grid-header">
+                <span>Green Grid Preview (Pin = Center)</span>
+                <span id="aimFormulaMini">5 &times; 0.9 &times; 0.9 = 4.05 PB</span>
+              </div>
+              <div id="aimGridSvgWrap" class="aim-grid-svg-wrap"></div>
+            </div>
+
+            <div id="warningsBox" class="warnings-box" hidden></div>
+
+            <div class="result-actions">
+              <button type="button" class="btn-secondary" id="resetShotBtn">Reset Shot</button>
+              <button type="button" class="btn-secondary" id="loadExampleBtn">Load Example</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- INPUTS COLUMN -->
+        <div class="inputs-col">
+          <!-- 1. HOLE & ELEVATION -->
+          <section class="card input-card">
+            <h2 class="card-title">
+              1. Hole &amp; Elevation
+              <button type="button" class="help-btn" data-tooltip="Enter red-flag pin distance in yards and elevation (+ uphill adds yards, - downhill subtracts yards).">?</button>
+            </h2>
+            <div class="grid-2">
+              <div class="field">
+                <label for="holeDistanceInput">Hole Distance (yd)</label>
+                <div class="input-with-steppers">
+                  <input type="text" id="holeDistanceInput" inputmode="decimal" autocomplete="off" value="254" placeholder="e.g. 254">
+                  <button type="button" class="step-btn" data-target="holeDistanceInput" data-step="-1" aria-label="Decrease distance by 1 yard">&minus;1</button>
+                  <button type="button" class="step-btn" data-target="holeDistanceInput" data-step="1" aria-label="Increase distance by 1 yard">+1</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="elevationInput">Elevation (+ Up / &minus; Down)</label>
+                <div class="elev-row">
+                  <button type="button" class="sign-toggle-btn is-down" id="elevSignBtn" title="Flip uphill (+) / downhill (-)">&minus; Down</button>
+                  <input type="text" id="elevationInput" inputmode="decimal" autocomplete="off" value="-3" placeholder="e.g. -3">
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. WIND -->
+          <section class="card input-card">
+            <h2 class="card-title">
+              2. Wind Speed &amp; Direction
+              <button type="button" class="help-btn" data-tooltip="Tap quick speed 0-9 and drag the compass needle to match the in-game wind arrow direction.">?</button>
+            </h2>
+
+            <div class="wind-speed-row">
+              <div class="wind-pills" id="windSpeedPills" role="group" aria-label="Quick wind speed"></div>
+              <div class="wind-custom-field">
+                <label for="windSpeedInput">Wind (m)</label>
+                <input type="text" id="windSpeedInput" inputmode="decimal" autocomplete="off" value="5" placeholder="0-9">
+              </div>
+            </div>
+
+            <div class="wind-direction-grid">
+              <div class="compass-box">
+                <div id="windCompassContainer" class="compass-container"></div>
+                <div class="compass-readout" id="compassReadout">60&deg; &middot; Tailwind &middot; Wind &rarr;</div>
+              </div>
+
+              <div class="wind-quick-controls">
+                <div class="quick-group">
+                  <span class="quick-label">Angle (0&deg; Head/Tail &ndash; 90&deg; Cross)</span>
+                  <div class="btn-row" id="windAngleBtns">
+                    <button type="button" class="chip-btn" data-acute="0">0&deg;</button>
+                    <button type="button" class="chip-btn" data-acute="30">30&deg;</button>
+                    <button type="button" class="chip-btn" data-acute="45">45&deg;</button>
+                    <button type="button" class="chip-btn active" data-acute="60">60&deg;</button>
+                    <button type="button" class="chip-btn" data-acute="90">90&deg;</button>
+                  </div>
+                </div>
+
+                <div class="quick-group">
+                  <span class="quick-label">Length Component</span>
+                  <div class="btn-row two-col" id="windHeadTailBtns">
+                    <button type="button" class="chip-btn" data-ht="head">&darr; Headwind (+)</button>
+                    <button type="button" class="chip-btn active" data-ht="tail">&uarr; Tailwind (&minus;)</button>
+                  </div>
+                </div>
+
+                <div class="quick-group">
+                  <span class="quick-label">Wind Blows Toward</span>
+                  <div class="btn-row two-col" id="windSideBtns">
+                    <button type="button" class="chip-btn" data-side="left">&larr; Wind Left (Aim &rarr;)</button>
+                    <button type="button" class="chip-btn active" data-side="right">Wind Right &rarr; (Aim &larr;)</button>
+                  </div>
+                </div>
+
+                <div class="field compact-field" id="exactHeadingWrap" hidden>
+                  <label for="windHeadingInput">Exact Heading (0&ndash;359&deg;)</label>
+                  <input type="text" id="windHeadingInput" inputmode="decimal" autocomplete="off" value="60">
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. CLUB SELECTION -->
+          <section class="card input-card">
+            <h2 class="card-title">
+              3. Club (C-Value)
+              <button type="button" class="help-btn" data-tooltip="Each club category uses a C multiplier for side-wind cells (PB). Customize values below if needed.">?</button>
+            </h2>
+            <div class="club-grid" id="clubSelector" role="group" aria-label="Club selection"></div>
+          </section>
+
+          <!-- 4. SHOT TYPE / SPIN -->
+          <section class="card input-card">
+            <h2 class="card-title">
+              4. Shot Type &amp; Spin
+              <button type="button" class="help-btn" data-tooltip="Backspin/Tomahawk/Spike/Cobra adjust both hit distance and side-wind factor. Cobra subtracts roll distance.">?</button>
+            </h2>
+            <div class="shot-grid" id="shotSelector" role="group" aria-label="Shot type selection"></div>
+
+            <div class="shot-adjuster" id="shotAdjusterWrap" hidden>
+              <div class="shot-adjuster-info">
+                <span id="shotAdjustLabel">Spin Offset</span>
+                <small id="shotAdjustHint"></small>
+              </div>
+              <div class="stepper-control">
+                <button type="button" class="step-btn" id="shotDistMinusBtn" aria-label="Decrease spin distance offset">&minus;</button>
+                <input type="text" id="shotDistAdjInput" inputmode="decimal" autocomplete="off" value="2.5">
+                <button type="button" class="step-btn" id="shotDistPlusBtn" aria-label="Increase spin distance offset">+</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- COLLAPSIBLE 1: EXTENDED PHYSICS & TERRAIN -->
+          <details class="card accordion-card" id="extendedPanel">
+            <summary class="accordion-summary">
+              <span>Extended Physics &amp; Terrain</span>
+              <span class="summary-pill" id="modeSummaryPill">Cheat Sheet</span>
+            </summary>
+            <div class="accordion-body">
+              <div class="mode-toggle" role="group" aria-label="Calculation mode">
+                <button type="button" class="mode-btn active" id="modeCheatBtn" data-mode="cheatsheet">Cheat Sheet (Exact Paper)</button>
+                <button type="button" class="mode-btn" id="modeExtBtn" data-mode="extended">Extended Physics</button>
+              </div>
+
+              <div id="extendedOptionsWrap" class="extended-options" hidden>
+                <div class="quick-group">
+                  <span class="quick-label">Terrain / Lie Percentage</span>
+                  <div class="btn-row wrap" id="terrainSelector"></div>
+                </div>
+
+                <div class="checks-grid">
+                  <label class="check-item">
+                    <input type="checkbox" id="asymWindCheck" checked>
+                    <span>Asymmetric Head/Tail (1.15&times; / 0.85&times;)</span>
+                  </label>
+                  <label class="check-item">
+                    <input type="checkbox" id="hangTimeCheck" checked>
+                    <span>Elevation Hang-Time on Side Wind</span>
+                  </label>
+                  <label class="check-item">
+                    <input type="checkbox" id="asymElevCheck" checked>
+                    <span>Asymmetric Uphill / Downhill Factor</span>
+                  </label>
+                </div>
+
+                <div class="field">
+                  <label for="ballSlopeInput">Manual Ball Slope / Break (&minus; Left / + Right PB)</label>
+                  <div class="input-with-steppers">
+                    <button type="button" class="step-btn" data-target="ballSlopeInput" data-step="-0.25">&minus;0.25</button>
+                    <input type="text" id="ballSlopeInput" inputmode="decimal" autocomplete="off" value="0">
+                    <button type="button" class="step-btn" data-target="ballSlopeInput" data-step="0.25">+0.25</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- COLLAPSIBLE 2: CUSTOM CLUB C-VALUES -->
+          <details class="card accordion-card" id="customCPanel">
+            <summary class="accordion-summary">
+              <span>Custom Club C-Values</span>
+              <span class="summary-pill" id="customCSummaryPill">Default</span>
+            </summary>
+            <div class="accordion-body">
+              <p class="muted-note">Tune each club's C multiplier to match your PangyaXlab club set and save automatically offline.</p>
+              <div class="custom-c-grid" id="customCGrid"></div>
+              <div class="custom-c-actions">
+                <button type="button" class="btn-secondary" id="resetCBtn">Reset to Defaults</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: REFERENCE -->
+    <section id="panelRef" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnRef" hidden>
+      <div class="ref-grid">
+        <article class="card">
+          <h2 class="card-title">Core Formulas (Cheat Sheet)</h2>
+          <div class="formula-box">
+            <p><strong>1. Hit Distance (yd):</strong><br>
+              <code>Hit = Hole &plusmn; Elevation &plusmn; (Wind &times; AngleDist) + Spin/Special</code></p>
+            <ul>
+              <li><strong>Uphill (+):</strong> Add elevation yards &middot; <strong>Downhill (&minus;):</strong> Subtract elevation yards.</li>
+              <li><strong>Headwind:</strong> Add wind yards &middot; <strong>Tailwind:</strong> Subtract wind yards.</li>
+            </ul>
+            <p><strong>2. Aim Offset (PB / Cells):</strong><br>
+              <code>Cells (PB) = Wind &times; AngleSide &times; Club C &times; ShotMult</code></p>
+            <ul>
+              <li>Always shift aim <strong>against</strong> the wind arrow direction.</li>
+            </ul>
+          </div>
+          <div class="cobra-alert">
+            <strong>Cobra Sign Warning:</strong> Because a Cobra rolls <code>+10 to +15 yd</code> farther after landing, you must <strong>subtract (&minus;10 to &minus;15 yd)</strong> from your hit power.
+          </div>
+        </article>
+
+        <article class="card">
+          <h2 class="card-title">Verified Example (Cheat Sheet Page 2)</h2>
+          <p class="muted-note">Par 3 &middot; 254 yd &middot; Elevation &minus;3 &middot; Tailwind 5 at 60&deg; &middot; 1W with Backspin (+2.5 yd):</p>
+          <ul class="example-steps">
+            <li><strong>Distance:</strong> <code>254 &minus; 2.3 (elev) &minus; 2.5 (5 &times; 0.5) + 2.5 (BS) = 251.7 yd</code> (&approx; 252 yd)</li>
+            <li><strong>Aim Offset:</strong> <code>5 &times; 0.9 (60&deg; side) &times; 0.9 (1W C) = 4.05 PB</code> counter-wind</li>
+          </ul>
+          <button type="button" class="btn-primary" id="refLoadExampleBtn">Load Example into Calculator</button>
+        </article>
+
+        <article class="card">
+          <h2 class="card-title">Wind Angle Factors</h2>
+          <div class="table-wrap">
+            <table class="data-table" id="refAngleTable">
+              <thead>
+                <tr>
+                  <th>Angle (0&deg;=Head/Tail)</th>
+                  <th>Dist Factor</th>
+                  <th>Exact cos(&theta;)</th>
+                  <th>Side Factor (PB)</th>
+                  <th>Exact sin(&theta;)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2 class="card-title">Clubs &amp; Special Shots</h2>
+          <div class="table-wrap">
+            <table class="data-table" id="refClubTable">
+              <thead>
+                <tr>
+                  <th>Club / Shot</th>
+                  <th>C / Multiplier</th>
+                  <th>Distance Offset</th>
+                  <th>Side Wind Effect</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card ref-span-2">
+          <h2 class="card-title">Elevation Lookup Table (1&ndash;30, Woods 1W&ndash;3W)</h2>
+          <div class="table-wrap">
+            <table class="data-table" id="refElevTable">
+              <thead>
+                <tr>
+                  <th>Elev</th><th>Adj (yd)</th>
+                  <th>Elev</th><th>Adj (yd)</th>
+                  <th>Elev</th><th>Adj (yd)</th>
+                  <th>Elev</th><th>Adj (yd)</th>
+                  <th>Elev</th><th>Adj (yd)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div id="tooltipPopover" class="app-tooltip-popover" role="tooltip" hidden></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/calculations.js"></script>
+  <script src="js/compass.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
