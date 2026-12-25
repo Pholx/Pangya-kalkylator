@@ -8,9 +8,13 @@
   const DATA = root.PANGYA_DATA;
   const CALC = root.PANGYA_CALC;
   const COMPASS = root.PANGYA_COMPASS;
+  const WHEEL = root.PANGYA_WHEEL;
 
   let state = cloneDefaults();
   let compassApi = null;
+  let angleWheelApi = null;
+  let lastHeadTail = 'tail';
+  let lastWindSide = 'right';
   let activeTooltipBtn = null;
 
   function cloneDefaults() {
@@ -206,22 +210,42 @@
   }
 
   function buildReferenceTables() {
-    // 1. Angle table
+    // 1. 15-degree wind angle milestones synced with the 0-90 deg sin(theta) PDF
     const angleBody = $('refAngleTable').querySelector('tbody');
     angleBody.innerHTML = '';
-    for (const degStr of Object.keys(DATA.CHEAT_SHEET_ANGLES)) {
-      const deg = Number(degStr);
-      const row = DATA.CHEAT_SHEET_ANGLES[deg];
-      const rad = (deg * Math.PI) / 180;
+    const milestones = DATA.ANGLE_MILESTONES || [0, 15, 30, 45, 60, 75, 90];
+    for (const deg of milestones) {
+      const trig = CALC.getExactTrig(deg);
+      const cross4 = 4 * trig.sin;
+      const offset4 = cross4 * 1.2;
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td>${deg}&deg;</td>
-        <td>&times; ${row.dist.toFixed(1)}</td>
-        <td>${Math.cos(rad).toFixed(3)}</td>
-        <td>&times; ${row.side.toFixed(1)}</td>
-        <td>${Math.sin(rad).toFixed(3)}</td>
+        <td>${trig.sin.toFixed(3)}</td>
+        <td>${trig.cos.toFixed(3)}</td>
+        <td>${cross4.toFixed(2)} m</td>
+        <td>${offset4.toFixed(2)} yd</td>
       `;
       angleBody.appendChild(tr);
+    }
+
+    // 1b. Complete 0..90 deg sin(theta) lookup table (3 column pairs, 31 rows)
+    const fullSinBody = $('refFullSinTable').querySelector('tbody');
+    fullSinBody.innerHTML = '';
+    for (let r = 0; r <= 30; r += 1) {
+      const tr = document.createElement('tr');
+      let html = '';
+      for (let col = 0; col < 3; col += 1) {
+        const deg = r + col * 31;
+        if (deg <= 90) {
+          const sinVal = Math.sin((deg * Math.PI) / 180);
+          html += `<td>${deg}&deg;</td><td>${sinVal.toFixed(3)}</td>`;
+        } else {
+          html += '<td></td><td></td>';
+        }
+      }
+      tr.innerHTML = html;
+      fullSinBody.appendChild(tr);
     }
 
     // 2. Club & special shots table
@@ -283,13 +307,25 @@
     const maxCells = Math.max(5, Math.ceil(res.totalAimAbs + 1));
     const cellPx = Math.min(28, (w - 40) / (maxCells * 2));
     const halfSpan = Math.floor((w - 28) / (2 * cellPx));
+    const labelStep = halfSpan > 9 ? 3 : (halfSpan > 6 ? 2 : 1);
 
-    let gridLines = '';
+    // Highlight the center cell so the pin sits squarely inside a 1x1 yd grid square
+    const pinCellX = centerX - cellPx / 2;
+    let gridLines = `<rect x="${pinCellX.toFixed(1)}" y="18" width="${cellPx.toFixed(1)}" height="44" fill="rgba(245,158,11,0.16)" />`;
+
+    // Draw vertical cell boundaries at i ± 0.5 around the pin cell center
+    for (let i = -halfSpan; i <= halfSpan + 1; i += 1) {
+      const boundaryX = centerX + (i - 0.5) * cellPx;
+      if (boundaryX >= 10 && boundaryX <= w - 10) {
+        const isPinEdge = i === 0 || i === 1;
+        gridLines += `<line x1="${boundaryX.toFixed(1)}" y1="18" x2="${boundaryX.toFixed(1)}" y2="62" stroke="${isPinEdge ? '#f59e0b' : '#334155'}" stroke-width="${isPinEdge ? 1.2 : 1}" />`;
+      }
+    }
+
+    // Draw numeric labels under every cell center across the full preview width
     for (let i = -halfSpan; i <= halfSpan; i += 1) {
       const x = centerX + i * cellPx;
-      const isCenter = i === 0;
-      gridLines += `<line x1="${x.toFixed(1)}" y1="18" x2="${x.toFixed(1)}" y2="62" stroke="${isCenter ? '#94a3b8' : '#334155'}" stroke-width="${isCenter ? 1.5 : 1}" />`;
-      if (i !== 0 && Math.abs(i) <= 6 && (halfSpan <= 6 || i % 2 === 0)) {
+      if (i !== 0 && Math.abs(i) % labelStep === 0 && x >= 16 && x <= w - 16) {
         gridLines += `<text x="${x.toFixed(1)}" y="73" fill="#94a3b8" font-size="9" text-anchor="middle">${Math.abs(i)}</text>`;
       }
     }
@@ -300,12 +336,12 @@
       : '';
 
     wrap.innerHTML = `
-      <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Aim offset preview relative to pin">
+      <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Aim offset preview relative to pin cell">
         <rect x="10" y="18" width="${w - 20}" height="44" rx="6" fill="rgba(16,185,129,0.12)" stroke="#10b981" stroke-width="1" />
         ${gridLines}
         ${arrowHtml}
-        <circle cx="${centerX}" cy="28" r="5" fill="#f59e0b" />
-        <text x="${centerX}" y="13" fill="#f59e0b" font-size="9" font-weight="700" text-anchor="middle">PIN</text>
+        <circle cx="${centerX}" cy="29" r="5" fill="#f59e0b" />
+        <text x="${centerX}" y="13" fill="#f59e0b" font-size="9" font-weight="700" text-anchor="middle">PIN (0)</text>
         <circle cx="${aimX.toFixed(1)}" cy="${baselineY}" r="6" fill="#10b981" stroke="#ffffff" stroke-width="1.5" />
       </svg>
     `;
@@ -335,11 +371,22 @@
       btn.classList.toggle('active', Math.abs(state.windSpeed - s) < 1e-6);
     });
 
-    // Wind quick angle & direction buttons
+    // Wind angle wheel & direction buttons (remember last non-axis quadrant)
     const headingInfo = CALC.decomposeHeading(state.windHeadingDeg);
-    const activeAcute = state.mode === 'cheatsheet'
-      ? CALC.getCheatSheetAngleFactors(headingInfo.acuteDeg).snappedAcute
-      : Math.round(headingInfo.acuteDeg);
+    if (headingInfo.headTail === 'head' || headingInfo.headTail === 'tail') {
+      lastHeadTail = headingInfo.headTail;
+    }
+    if (headingInfo.windSide === 'left' || headingInfo.windSide === 'right') {
+      lastWindSide = headingInfo.windSide;
+    }
+
+    const activeAcute = Math.round(headingInfo.acuteDeg);
+    const trig = CALC.getExactTrig(activeAcute);
+
+    $('angleWheelReadout').textContent = `${activeAcute}° · sin ${CALC.fmtNum(trig.sin, 3)} · cos ${CALC.fmtNum(trig.cos, 3)}`;
+    if (angleWheelApi) {
+      angleWheelApi.render(activeAcute);
+    }
 
     document.querySelectorAll('#windAngleBtns .chip-btn').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.dataset.acute) === activeAcute);
@@ -357,7 +404,7 @@
 
     const htLabel = headingInfo.headTail === 'head' ? 'Headwind' : (headingInfo.headTail === 'tail' ? 'Tailwind' : 'Crosswind');
     const sideLabel = headingInfo.windSide === 'right' ? 'Wind →' : (headingInfo.windSide === 'left' ? '← Wind' : 'No Side');
-    $('compassReadout').textContent = `${Math.round(activeAcute)}° · ${htLabel} · ${sideLabel}`;
+    $('compassReadout').textContent = `${activeAcute}° · ${htLabel} · ${sideLabel}`;
 
     if (compassApi) {
       compassApi.render(state.windHeadingDeg, state.mode);
@@ -437,13 +484,13 @@
 
       const aimVal = CALC.fmtNum(res.totalAimAbs, 2);
       if (res.aimDirection === 'left') {
-        $('resAimOffset').textContent = `← ${aimVal} PB`;
-        $('resAimDirection').textContent = 'Aim LEFT (counter-wind)';
+        $('resAimOffset').textContent = `← ${aimVal} cells`;
+        $('resAimDirection').textContent = `${aimVal} yd · Aim LEFT (counter-wind)`;
       } else if (res.aimDirection === 'right') {
-        $('resAimOffset').textContent = `${aimVal} PB →`;
-        $('resAimDirection').textContent = 'Aim RIGHT (counter-wind)';
+        $('resAimOffset').textContent = `${aimVal} cells →`;
+        $('resAimDirection').textContent = `${aimVal} yd · Aim RIGHT (counter-wind)`;
       } else {
-        $('resAimOffset').textContent = '0.00 PB';
+        $('resAimOffset').textContent = '0.00 cells';
         $('resAimDirection').textContent = 'Aim Straight (no side offset)';
       }
 
@@ -457,12 +504,12 @@
       const windVal = CALC.parseNum(state.windSpeed, 0);
       const multParts = [
         CALC.fmtNum(windVal, 1),
-        CALC.fmtNum(res.sideMult, 2),
+        CALC.fmtNum(res.sideMult, 3),
         CALC.fmtNum(res.clubC, 2)
       ];
       if (res.shotWindMult !== 1) multParts.push(`${CALC.fmtNum(res.shotWindMult, 2)} shot`);
       if (res.hangTimeMult !== 1) multParts.push(`${CALC.fmtNum(res.hangTimeMult, 2)} elev`);
-      $('aimFormulaMini').textContent = `${multParts.join(' × ')} = ${CALC.fmtNum(res.windAimMag, 2)} PB`;
+      $('aimFormulaMini').textContent = `${multParts.join(' × ')} = ${CALC.fmtNum(res.windAimMag, 2)} yd`;
     }
 
     renderAimGridSVG(res);
@@ -575,32 +622,52 @@
       saveState();
     });
 
+    const setAcuteAngle = (acuteVal) => {
+      const clamped = CALC.clamp(Math.round(acuteVal), 0, 90);
+      state.windHeadingDeg = CALC.headingFromParts(clamped, lastHeadTail, lastWindSide);
+      recalc();
+    };
+
     $('windHeadingInput').addEventListener('input', (e) => {
       const parsed = CALC.parseNum(e.target.value, NaN);
       if (Number.isFinite(parsed)) {
         state.windHeadingDeg = CALC.normalizeHeading(parsed);
+        const info = CALC.decomposeHeading(state.windHeadingDeg);
+        if (info.headTail === 'head' || info.headTail === 'tail') lastHeadTail = info.headTail;
+        if (info.windSide === 'left' || info.windSide === 'right') lastWindSide = info.windSide;
+        const activeAcute = Math.round(info.acuteDeg);
+        const trig = CALC.getExactTrig(activeAcute);
+        $('angleWheelReadout').textContent = `${activeAcute}° · sin ${CALC.fmtNum(trig.sin, 3)} · cos ${CALC.fmtNum(trig.cos, 3)}`;
         if (compassApi) compassApi.render(state.windHeadingDeg, state.mode);
+        if (angleWheelApi) angleWheelApi.render(activeAcute);
         const res = CALC.calculateShot(state);
         renderResults(res);
         saveState();
       }
     });
 
+    $('angleMinusBtn').addEventListener('click', () => {
+      const info = CALC.decomposeHeading(state.windHeadingDeg);
+      setAcuteAngle(Math.round(info.acuteDeg) - 1);
+    });
+    $('anglePlusBtn').addEventListener('click', () => {
+      const info = CALC.decomposeHeading(state.windHeadingDeg);
+      setAcuteAngle(Math.round(info.acuteDeg) + 1);
+    });
+
     // Quick wind buttons
     document.querySelectorAll('#windAngleBtns .chip-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const info = CALC.decomposeHeading(state.windHeadingDeg);
-        const acute = Number(btn.dataset.acute);
-        state.windHeadingDeg = CALC.headingFromParts(acute, info.headTail, info.windSide);
-        recalc();
+        setAcuteAngle(Number(btn.dataset.acute));
       });
     });
 
     document.querySelectorAll('#windHeadTailBtns .chip-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const info = CALC.decomposeHeading(state.windHeadingDeg);
-        const acute = info.acuteDeg === 90 ? 60 : info.acuteDeg;
-        state.windHeadingDeg = CALC.headingFromParts(acute, btn.dataset.ht, info.windSide);
+        lastHeadTail = btn.dataset.ht;
+        const acute = Math.round(info.acuteDeg) === 90 ? 60 : Math.round(info.acuteDeg);
+        state.windHeadingDeg = CALC.headingFromParts(acute, lastHeadTail, lastWindSide);
         recalc();
       });
     });
@@ -608,8 +675,9 @@
     document.querySelectorAll('#windSideBtns .chip-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const info = CALC.decomposeHeading(state.windHeadingDeg);
-        const acute = info.acuteDeg === 0 ? 45 : info.acuteDeg;
-        state.windHeadingDeg = CALC.headingFromParts(acute, info.headTail, btn.dataset.side);
+        lastWindSide = btn.dataset.side;
+        const acute = Math.round(info.acuteDeg) === 0 ? 35 : Math.round(info.acuteDeg);
+        state.windHeadingDeg = CALC.headingFromParts(acute, lastHeadTail, lastWindSide);
         recalc();
       });
     });
@@ -722,8 +790,14 @@
       switchTab('calculator');
       recalc();
     };
+    const applySinExample = () => {
+      Object.assign(state, DATA.PDF_SIN_EXAMPLE);
+      switchTab('calculator');
+      recalc();
+    };
     $('loadExampleBtn').addEventListener('click', applyExample);
     $('refLoadExampleBtn').addEventListener('click', applyExample);
+    $('refLoadSinExampleBtn').addEventListener('click', applySinExample);
 
     // Touch-friendly tooltip delegation
     document.addEventListener('click', (ev) => {
@@ -745,6 +819,9 @@
   function init() {
     loadState();
     applyTheme(state.theme);
+    if ($('appVersionBadge') && DATA.APP_VERSION) {
+      $('appVersionBadge').textContent = DATA.APP_VERSION;
+    }
     buildWindSpeedPills();
     buildClubButtons();
     buildShotButtons();
@@ -755,6 +832,14 @@
     compassApi = COMPASS.createCompass($('windCompassContainer'), (nextHeading) => {
       state.windHeadingDeg = nextHeading;
       recalc();
+    });
+
+    angleWheelApi = WHEEL.createAngleWheel($('angleWheelContainer'), (nextAcute) => {
+      const nextHeading = CALC.headingFromParts(nextAcute, lastHeadTail, lastWindSide);
+      if (nextHeading !== state.windHeadingDeg) {
+        state.windHeadingDeg = nextHeading;
+        recalc();
+      }
     });
 
     [

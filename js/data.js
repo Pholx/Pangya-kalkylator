@@ -9,13 +9,14 @@
      TUNABLE PARAMETERS - Adjust club constants, shot offsets, and physics here
      ========================================================================== */
   const STORAGE_KEY = 'pangya_calc_state_v1';
+  const APP_VERSION = 'v4';
 
   const CLUBS = [
     {
       id: '1W',
       label: '1W',
       sublabel: 'Driver',
-      defaultC: 0.9,
+      defaultC: 1.2,
       category: 'wood',
       backspinDefault: 2.5,
       backspinMin: 2.0,
@@ -133,7 +134,16 @@
     }
   ];
 
-  // Cheat Sheet discrete wind angle lookup (0 deg = pure head/tail, 90 deg = pure crosswind)
+  // Exact 15-degree milestones highlighted in the 0-90 deg sin(theta) PDF table
+  const ANGLE_MILESTONES = [0, 15, 30, 45, 60, 75, 90];
+
+  // Compass dial ticks every 15 degrees around the 360 deg circle
+  const COMPASS_TICKS = [
+    0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165,
+    180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345
+  ];
+
+  // Legacy discrete cheat sheet factors kept for reference comparison only
   const CHEAT_SHEET_ANGLES = {
     0: { dist: 1.0, side: 0.0 },
     30: { dist: 0.9, side: 0.5 },
@@ -142,11 +152,8 @@
     90: { dist: 0.0, side: 1.0 }
   };
 
-  // Compass snap headings (degrees) in Cheat Sheet mode
-  const CHEAT_SHEET_HEADINGS = [
-    0, 30, 45, 60, 90, 120, 135, 150,
-    180, 210, 225, 240, 270, 300, 315, 330
-  ];
+  // Kept as alias for backwards compatibility
+  const CHEAT_SHEET_HEADINGS = COMPASS_TICKS;
 
   // Elevation lookup table (index = absolute elevation 0..30) from Cheat Sheet Page 1
   const ELEVATION_TABLE = [
@@ -178,7 +185,7 @@
     { id: 'bunker', label: '80% Bunker', pct: 80 }
   ];
 
-  // Verified reference example from Cheat Sheet Page 2
+  // Verified reference example from Cheat Sheet Page 2 (updated for 1W C=1.2 & exact sin/cos)
   const EXAMPLE_SHOT = {
     distance: 254,
     elevation: -3,
@@ -187,6 +194,20 @@
     clubId: '1W',
     shotType: 'backspin',
     shotDistAdj: 2.5,
+    mode: 'cheatsheet',
+    terrainId: 'fairway',
+    ballSlopePB: 0
+  };
+
+  // Verified reference example from 0-90 deg sin(theta) PDF Page 1 (wind 6 m @ 35 deg, 1W C=1.2)
+  const PDF_SIN_EXAMPLE = {
+    distance: 250,
+    elevation: 0,
+    windSpeed: 6,
+    windHeadingDeg: 35,
+    clubId: '1W',
+    shotType: 'normal',
+    shotDistAdj: 0,
     mode: 'cheatsheet',
     terrainId: 'fairway',
     ballSlopePB: 0
@@ -212,14 +233,18 @@
 
   const dataExport = {
     STORAGE_KEY,
+    APP_VERSION,
     CLUBS,
     SHOT_TYPES,
+    ANGLE_MILESTONES,
+    COMPASS_TICKS,
     CHEAT_SHEET_ANGLES,
     CHEAT_SHEET_HEADINGS,
     ELEVATION_TABLE,
     PHYSICS_PARAMS,
     TERRAIN_OPTIONS,
     EXAMPLE_SHOT,
+    PDF_SIN_EXAMPLE,
     DEFAULT_STATE
   };
 

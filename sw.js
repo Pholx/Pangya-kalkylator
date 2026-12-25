@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pangya-calc-v2';
+const CACHE_NAME = 'pangya-calc-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './js/data.js',
   './js/calculations.js',
   './js/compass.js',
+  './js/angle-wheel.js',
   './js/ui.js',
   './js/main.js',
   './manifest.json',

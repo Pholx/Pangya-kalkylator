@@ -159,18 +159,20 @@
   }
 
   function snapHeadingToCheatSheet(headingDeg) {
-    const h = normalizeHeading(headingDeg);
-    let best = DATA.CHEAT_SHEET_HEADINGS[0];
-    let bestDiff = 360;
-    for (const candidate of DATA.CHEAT_SHEET_HEADINGS) {
-      let diff = Math.abs(h - candidate);
-      if (diff > 180) diff = 360 - diff;
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        best = candidate;
-      }
-    }
-    return best;
+    // 1-degree exact resolution is now used in all modes to match the 0-90 deg sin(theta) PDF
+    return Math.round(normalizeHeading(headingDeg)) % 360;
+  }
+
+  /**
+   * Return exact sin and cos values for an acute wind angle (0..90 deg).
+   */
+  function getExactTrig(acuteDeg) {
+    const a = clamp(parseNum(acuteDeg, 0), 0, 90);
+    const rad = (a * Math.PI) / 180;
+    return {
+      sin: Math.sin(rad),
+      cos: Math.cos(rad)
+    };
   }
 
   /**
@@ -273,9 +275,7 @@
     const elevation = parseNum(input.elevation, 0);
     const windSpeed = Math.max(0, parseNum(input.windSpeed, 0));
     const rawHeading = parseNum(input.windHeadingDeg, 0);
-    const headingDeg = mode === 'cheatsheet'
-      ? snapHeadingToCheatSheet(rawHeading)
-      : normalizeHeading(rawHeading);
+    const headingDeg = normalizeHeading(rawHeading);
 
     const warnings = [];
     if (!Number.isFinite(baseDistance) || baseDistance <= 0) {
@@ -310,21 +310,11 @@
       });
     }
 
-    // Step 2: Decompose wind vector & select multipliers
+    // Step 2: Decompose wind vector using exact sin/cos at 1-degree resolution (0-90 deg PDF table)
     const headingInfo = decomposeHeading(headingDeg);
-    let distMult = 0;
-    let sideMult = 0;
-    let snappedAcute = headingInfo.acuteDeg;
-
-    if (mode === 'cheatsheet') {
-      const csFactors = getCheatSheetAngleFactors(headingInfo.acuteDeg);
-      distMult = csFactors.distMult;
-      sideMult = csFactors.sideMult;
-      snappedAcute = csFactors.snappedAcute;
-    } else {
-      distMult = headingInfo.cosAbs;
-      sideMult = headingInfo.sinAbs;
-    }
+    const distMult = headingInfo.cosAbs;
+    const sideMult = headingInfo.sinAbs;
+    const snappedAcute = Math.round(headingInfo.acuteDeg);
 
     // Asymmetric headwind/tailwind distance multiplier in Extended mode
     let headTailPhysicsMult = 1.0;
@@ -451,6 +441,7 @@
     getShotDistBounds,
     decomposeHeading,
     snapHeadingToCheatSheet,
+    getExactTrig,
     headingFromParts,
     getElevationAdjustment,
     getCheatSheetAngleFactors,

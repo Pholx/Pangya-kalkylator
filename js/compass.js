@@ -68,8 +68,9 @@
       class: 'compass-axis'
     }));
 
-    // Tick marks for Cheat Sheet headings
-    for (const deg of DATA.CHEAT_SHEET_HEADINGS) {
+    // Tick marks every 15 degrees around the 360-degree dial
+    const ticks = DATA.COMPASS_TICKS || DATA.CHEAT_SHEET_HEADINGS;
+    for (const deg of ticks) {
       const isCardinal = deg % 90 === 0;
       const p1 = polarToXY(deg, isCardinal ? OUTER_R - 8 : OUTER_R - 5);
       const p2 = polarToXY(deg, OUTER_R);
@@ -133,9 +134,7 @@
 
     function render(headingDeg, mode) {
       currentMode = mode || currentMode;
-      currentHeading = currentMode === 'cheatsheet'
-        ? CALC.snapHeadingToCheatSheet(headingDeg)
-        : Math.round(CALC.normalizeHeading(headingDeg));
+      currentHeading = Math.round(CALC.normalizeHeading(headingDeg)) % 360;
 
       arrowGroup.setAttribute('transform', `rotate(${currentHeading} ${CX} ${CY})`);
 
@@ -166,9 +165,7 @@
       // 0 deg at top (negative Y), increasing clockwise
       const rawDeg = (Math.atan2(dx, -dy) * 180) / Math.PI;
       const norm = CALC.normalizeHeading(rawDeg);
-      return currentMode === 'cheatsheet'
-        ? CALC.snapHeadingToCheatSheet(norm)
-        : Math.round(norm);
+      return Math.round(norm) % 360;
     }
 
     function emitFromEvent(ev) {
@@ -200,21 +197,11 @@
     svg.addEventListener('keydown', (ev) => {
       if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
       ev.preventDefault();
-      if (currentMode === 'cheatsheet') {
-        const list = DATA.CHEAT_SHEET_HEADINGS;
-        const idx = list.indexOf(CALC.snapHeadingToCheatSheet(currentHeading));
-        const delta = ev.key === 'ArrowRight' ? 1 : -1;
-        const nextIdx = (idx + delta + list.length) % list.length;
-        const next = list[nextIdx];
-        render(next, currentMode);
-        if (typeof onHeadingChange === 'function') onHeadingChange(next);
-      } else {
-        const step = ev.shiftKey ? 15 : 5;
-        const delta = ev.key === 'ArrowRight' ? step : -step;
-        const next = CALC.normalizeHeading(currentHeading + delta);
-        render(next, currentMode);
-        if (typeof onHeadingChange === 'function') onHeadingChange(next);
-      }
+      const step = ev.shiftKey ? 15 : 1;
+      const delta = ev.key === 'ArrowRight' ? step : -step;
+      const next = Math.round(CALC.normalizeHeading(currentHeading + delta)) % 360;
+      render(next, currentMode);
+      if (typeof onHeadingChange === 'function') onHeadingChange(next);
     });
 
     return { render };
